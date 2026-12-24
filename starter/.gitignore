@@ -1,0 +1,8 @@
+# 可重新產生的檔案，以及聲音和影片
+storyboard*.html
+_check/
+voice/
+試聽/
+輸出/
+*.wav
+*.zip
