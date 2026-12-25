@@ -1,7 +1,7 @@
 # 主程式：BreezyVoice 零樣本模仿（不用訓練），一個小段一個音檔。在 conda 環境 breezy 裡執行。
 import json, os, shutil, sys, traceback, types
 
-from vc_audio import ATTEMPTS, LIMIT, end_level
+from vc_audio import ATTEMPTS, LIMIT, SILENT, end_level
 from vc_jobs import Store, build_jobs
 
 
@@ -63,13 +63,13 @@ def main():
     store = Store(cfg['out'], jobs)
     torch, inference, voice, g2p = load_model()
     words, extra = hook_read_as(voice), hook_tail(voice)
-    failed, done, still_cut = [], 0, []
+    failed, done, still_cut, silent = [], 0, [], []
     for n, job in enumerate(jobs, 1):
         path = f"{cfg['out']}/{job['file']}"
         had = store.same_content(job)
         if had and end_level(path) <= LIMIT:
             continue   # 上次念好、內容沒變的保留原樣
-        print(f"\n=== [{n}/{len(jobs)}] {job['file']} {job['text']}" + ('（上次尾音被切掉，重做）' if had else ''))
+        print(f"\n=== [{n}/{len(jobs)}] {job['file']} {job['text']}" + ('（上次不完整，重做）' if had else ''))
         best = None
         if had:
             backup = f"{cfg['out']}_原始/{job['file']}"
@@ -87,21 +87,24 @@ def main():
                 extra['left'] = tail
                 inference.single_inference(cfg['ref_wav'], job['text'], '/content/try.wav', voice, g2p, cfg['ref_text'])
                 level = end_level('/content/try.wav')
-                print(f'    結尾音量 {level:.0f} dB' + ('，尾音被切掉' if level > LIMIT else '，完整'))
+                print('    沒有聲音' if level == SILENT else f'    結尾音量 {level:.0f} dB' + ('，尾音被切掉' if level > LIMIT else '，完整'))
                 if best is None or level < best:
                     best = level
                     shutil.copy('/content/try.wav', path)
                 if level <= LIMIT:
                     break
             done += 1
-            if best > LIMIT:
+            if best == SILENT:
+                silent.append(job['file'])
+            elif best > LIMIT:
                 still_cut.append(job['file'])
             store.save(job)
         except Exception:
             traceback.print_exc()
             failed.append(job['file'])
     print('\n完成。', f'失敗的片段：{failed}' if failed else '沒有失敗。')
-    print(f'這次合成 {done} 個片段。', f'尾音仍不完整：{still_cut}' if still_cut else '尾音都完整。', '接著打包成品。')
+    print(f'這次合成 {done} 個片段。', f'尾音仍不完整：{still_cut}' if still_cut else '尾音都完整。',
+          f'沒有聲音：{silent}' if silent else '', '接著打包成品。')
 
 
 main()

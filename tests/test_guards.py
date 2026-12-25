@@ -106,6 +106,13 @@ def test_batch_names_the_lines_without_clips(tmp_path):
         assemble.Batch(make_batch(tmp_path / "batch", codes=("1",)))
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="需要 ffmpeg")
+def test_silent_versions_are_never_used(tmp_path):
+    batch = assemble.Batch(make_batch(tmp_path / "batch"))     # make_batch 的片段都沒有聲音
+    with pytest.raises(SystemExit, match="1 每一版都沒有聲音"):
+        assemble.listen(batch, tmp_path, None)
+
+
 def test_mix_command_fits_windows_limit_for_long_videos(tmp_path, monkeypatch):
     commands = []
     monkeypatch.setattr(export, "run", lambda cmd, **_: commands.append(cmd))

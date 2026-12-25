@@ -151,7 +151,9 @@ print('這一批', len(ITEMS), '句，念法', len(READ_AS), '條')
 
 md("## 安裝 conda")
 code("""
-!wget -q https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh -O /content/miniforge.sh
+!wget -q https://github.com/conda-forge/miniforge/releases/download/26.11.0-0/Miniforge3-26.11.0-0-Linux-x86_64.sh -O /content/miniforge.sh
+!echo "40056e9f80834988db372dd68fe3c62d1dde98ea1d83d47c68e3850e64d188d7  /content/miniforge.sh" | sha256sum -c
+assert _exit_code == 0, 'conda 安裝檔沒有下載完整，請重新執行這一格'
 !bash /content/miniforge.sh -b -u -p /content/conda
 !/content/conda/bin/conda --version
 !which ffmpeg || (apt-get update -qq && apt-get install -y -qq ffmpeg)

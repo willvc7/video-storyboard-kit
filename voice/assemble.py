@@ -61,13 +61,15 @@ class Batch:
         return paths if all(p.exists() for p in paths) else None
 
     def clips(self, code, version):
-        paths = self.paths(code, version)
-        return paths and [self.load(p) for p in paths], split_clauses(self.items[code])
+        """(這一版的各段聲音, 分段)；缺片段或有一段沒有聲音時，聲音是 None。"""
+        clips = [self.load(p) for p in self.paths(code, version) or []]
+        usable = clips and all(len(x) and np.abs(x).max() >= 1e-3 for x in clips)
+        return clips if usable else None, split_clauses(self.items[code])
 
     def source_mark(self, code):
         """這句所有版本原始片段的指紋：相同就代表和上次聽的是同一批聲音。"""
         if code not in self._marks:
-            clips = [x for v in self.versions for x in (self.clips(code, v)[0] or [])]
+            clips = [self.load(p) for v in self.versions for p in self.paths(code, v) or []]
             self._marks[code] = audio.fingerprint(np.concatenate(clips))
         return self._marks[code]
 
@@ -115,12 +117,14 @@ def listen(batch, video, profile_path):
         for v in batch.versions:
             clips, clauses = batch.clips(code, v)
             if clips is None:
-                print(f"{code} 版{v} 缺片段")
+                print(f"{code} 版{v} 缺片段或沒有聲音，略過")
                 continue
             for j, x in enumerate(clips, 1):
                 for found in audio.problems(x):
                     print(f"{code} 版{v} 第 {j} 段：{found}")
             chain += [audio.denoise(audio.join(clips, clauses), profile), np.zeros(int(1.2 * audio.SR))]
+        if not chain:
+            raise SystemExit(f"{code} 每一版都沒有聲音，請重新合成這一句")
         name = f"{k:02d}_{code}.wav"
         audio.save(out / name, np.concatenate(chain[:-1]))
         rows.append([code, name, batch.items[code], "", "", ""])
@@ -165,7 +169,7 @@ def final(batch, video, profile_path, picks_path=None):
             raise SystemExit(f"挑版表 {code} 的選版要填數字，現在是「{choice}」。還沒有更動任何定稿")
         version = int(choice or 1)
         if batch.clips(code, version)[0] is None:
-            raise SystemExit(f"{code} 沒有版{version}，或那一版缺片段。還沒有更動任何定稿")
+            raise SystemExit(f"{code} 沒有版{version}，或那一版缺片段、沒有聲音。還沒有更動任何定稿")
         chosen.append((code, text, version))
     for code, text, version in chosen:      # 整張表都檢查過才開始換檔
         clips, clauses = batch.clips(code, version)

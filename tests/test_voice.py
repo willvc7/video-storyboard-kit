@@ -12,6 +12,7 @@ sys.path[:0] = [str(KIT / "engine"), str(KIT / "voice")]
 import browser  # noqa: E402
 import timeline  # noqa: E402
 from common import read_csv, split_clauses, write_csv  # noqa: E402
+import vc_audio  # noqa: E402  common 把 voice/src 加進路徑後才找得到
 
 
 def test_split_clauses_merges_short_pieces():
@@ -58,6 +59,16 @@ def test_redo_lists_only_those_lines_and_changes_every_time(tmp_path):
     assert sentences(tmp_path) == {"1": "2", "2": ""}
     py("voice/make_inputs.py", tmp_path)
     assert sentences(tmp_path) == {"1": "2", "2": "", "3": ""}
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="需要 ffmpeg")
+def test_silent_clip_is_worse_than_a_cut_tail(tmp_path):
+    levels = {}
+    for name, source in (("silent", "anullsrc=r=22050:d=1"), ("cut", "sine=f=300:r=22050:d=1"), ("whole", "sine=f=300:r=22050:d=1,apad=pad_dur=0.3")):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, str(tmp_path / f"{name}.wav")], check=True)
+        levels[name] = vc_audio.end_level(str(tmp_path / f"{name}.wav"))
+    assert levels["silent"] == vc_audio.SILENT
+    assert levels["whole"] <= vc_audio.LIMIT < levels["cut"] < levels["silent"]
 
 
 @pytest.mark.skipif(not HAS_TOOLS, reason="需要 Microsoft Edge 和 ffmpeg")
