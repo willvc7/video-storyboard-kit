@@ -44,6 +44,9 @@ class Batch:
         self.items = dict(line.strip().split("|", 1) for line in listing.read_text(encoding="utf-8-sig").splitlines() if line.strip())
         self.versions = sorted(int(p.name[1:]) for p in self.root.glob("版*"))
         self._loaded, self._marks = {}, {}
+        empty = [c for c in self.items if not any(self.paths(c, v) for v in self.versions)]
+        if empty:
+            raise SystemExit(f"這幾句沒有任何一版的片段是齊的：{'、'.join(empty)}。重新合成或重新下載這一批")
 
     def load(self, path):
         """同一個片段只解碼一次。"""
@@ -51,12 +54,15 @@ class Batch:
             self._loaded[path] = audio.load(path)
         return self._loaded[path]
 
+    def paths(self, code, version):
+        """這一版的所有片段檔；缺任何一段就回傳 None。"""
+        count = len(split_clauses(self.items[code]))
+        paths = [self.root / f"版{version}" / f"{code}_{j}.wav" for j in range(1, count + 1)]
+        return paths if all(p.exists() for p in paths) else None
+
     def clips(self, code, version):
-        clauses = split_clauses(self.items[code])
-        paths = [self.root / f"版{version}" / f"{code}_{j}.wav" for j in range(1, len(clauses) + 1)]
-        if not all(p.exists() for p in paths):
-            return None, clauses
-        return [self.load(p) for p in paths], clauses
+        paths = self.paths(code, version)
+        return paths and [self.load(p) for p in paths], split_clauses(self.items[code])
 
     def source_mark(self, code):
         """這句所有版本原始片段的指紋：相同就代表和上次聽的是同一批聲音。"""
@@ -90,9 +96,9 @@ def noise(batch, voice, given):
     return profile
 
 
-def unchanged(batch, record, code):
+def unchanged(batch, voice, record, code):
     old = record.get(code)
-    return bool(old) and old["text"] == batch.items[code] and old["source"] == batch.source_mark(code)
+    return bool(old) and (voice / f"{code}.wav").exists() and old["text"] == batch.items[code] and old["source"] == batch.source_mark(code)
 
 
 def listen(batch, video, profile_path):
@@ -102,7 +108,7 @@ def listen(batch, video, profile_path):
     record, profile = load_record(voice), noise(batch, voice, profile_path)
     rows, same = [], []
     for k, code in enumerate(batch.items, 1):
-        if unchanged(batch, record, code):
+        if unchanged(batch, voice, record, code):
             same.append(code)
             continue
         chain = []
@@ -131,7 +137,11 @@ def final(batch, video, profile_path, picks_path=None):
     voice = video / "voice"
     record, profile = load_record(voice), noise(batch, voice, profile_path)
     table = Path(picks_path) if picks_path else video / "試聽" / batch.name / "挑版表.csv"
-    picks = {r["代號"]: r for r in read_csv(table)} if table.exists() else {}
+    rows = read_csv(table) if table.exists() else []
+    lost = [h for h in (PICK_HEADER[0], PICK_HEADER[3], PICK_HEADER[4]) if rows and h not in rows[0]]
+    if lost:     # 少了欄位時不能當成「空白＝版 1」
+        raise SystemExit(f"{table} 缺少欄位：{'、'.join(lost)}。第一列的欄位名稱要維持原樣")
+    picks = {r["代號"]: r for r in rows if r["代號"]}
     unknown = set(picks) - set(batch.items)
     if unknown:
         raise SystemExit(f"挑版表裡有這一批沒有的代號：{sorted(unknown)}")
@@ -139,7 +149,7 @@ def final(batch, video, profile_path, picks_path=None):
     for code, text in batch.items.items():
         row = picks.get(code)
         if row is None:
-            if unchanged(batch, record, code):
+            if unchanged(batch, voice, record, code):
                 continue
             if table.exists():
                 raise SystemExit(f"{code} 是新的聲音，挑版表裡沒有它。先重跑 listen")

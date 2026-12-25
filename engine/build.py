@@ -39,6 +39,9 @@ def check_scene_codes(draws, svgs):
         used = {c for attr in re.findall(r'data-(?:at|on)="([^"]*)"', svg) for c in attr.split()}
         if used - set(keys):
             problems.append(f"第 {n} 幕用了不屬於它的代號 {sorted(used - set(keys))}（這一幕的代號是 {keys}）")
+        for at in re.findall(r'data-at="([^"]*)"', svg):
+            if len(at.split()) != 1:     # 網頁把整串當成一個代號，找不到就從頭顯示
+                problems.append(f"第 {n} 幕的 data-at=\"{at}\" 只能放一個代號；要在幾句之間亮著用 on")
     if problems:
         raise SystemExit("\n".join(problems))
 
@@ -184,7 +187,7 @@ def apply_voice_timing(video, beats, text):
         raise SystemExit(f"配音時間和字幕稿對不上：{stale}。重新合成並跑 audio_timing.py（或刪掉 配音時間.json 先用字數估）")
     _, durs, _, total = timeline.plan(beats, timing)
     for beat, dur in zip(beats, durs):
-        beat["dur"] = round(dur, 3)
+        beat["dur"] = dur      # 不四捨五入：網頁用它累加出開始時間，句子多時誤差會大到和聲音對不上
     print(f"依配音排時間：全片 {total / 60:.1f} 分鐘，最短一段 {min(durs):.2f} 秒")
 
 

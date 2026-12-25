@@ -9,11 +9,17 @@
 """
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from common import read_script, rewrite, write_csv  # noqa: E402
+from common import read_script, rewrite, split_clauses, write_csv  # noqa: E402
+
+
+def layout(text):
+    """每個分段裡有幾個標點斷點。改寫前後要一樣，配音的停頓才對得上字幕。"""
+    return [len(re.findall("[，。！？；]+", clause)) for clause in split_clauses(text)]
 
 
 def main():
@@ -29,6 +35,9 @@ def main():
     unknown = set(want) - set(lines)
     if unknown:
         raise SystemExit(f"字幕稿裡沒有這些代號：{sorted(unknown)}")
+    moved = [c for c in want if layout(lines[c]) != layout(rewrite(args.video, lines[c]))]
+    if moved:
+        raise SystemExit(f"改寫.csv 改變了這幾句的分段：{moved}。改寫不要動到標點，太短的句子直接改字幕稿")
     counter = args.video / "重做次數.json"
     times = json.loads(counter.read_text(encoding="utf-8")) if counter.exists() else {}
     for c in set(redo):

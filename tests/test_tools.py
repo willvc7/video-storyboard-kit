@@ -47,6 +47,32 @@ def test_shot_writes_requested_pages(video):
     assert out.stat().st_size > 10_000
 
 
+def test_check_finds_overlap_that_only_shows_early(tmp_path):
+    video = tmp_path / "video"
+    shutil.copytree(KIT / "starter", video)
+    scenes = video / "scenes.py"
+    text = scenes.read_text(encoding="utf-8")
+    early = 'p.G(p.T(900, 700, "早段文字甲") + p.T(900, 700, "早段文字乙"), on="1") + p.robot'
+    assert text.count("p.robot") == 1
+    scenes.write_text(text.replace("p.robot", early), encoding="utf-8")
+    subprocess.run([sys.executable, "-B", "-X", "utf8", str(KIT / "engine" / "build.py"), str(video), "--identity", str(KIT / "identity_example")],
+                   check=True, capture_output=True)
+    result = run_tool("check.py", video)
+    assert result.returncode != 0 and "1-1" in result.stdout and "早段文字甲" in result.stdout
+
+
+def test_shot_stays_inside_a_short_segment(video):
+    import shot
+    b = browser.Browser()
+    try:
+        b.open(video.joinpath("storyboard.html").as_uri())
+        b.evaluate("(BEATS[1].dur = .5, STARTS[2] = STARTS[1] + .5, 0)")
+        b.evaluate(f"(seek({shot.settled(b, 1)}), 0)")
+        assert b.evaluate("document.querySelector('.no').textContent") == "1-1"
+    finally:
+        b.close()
+
+
 def test_tools_say_so_when_not_built(tmp_path):
     for name, extra in (("check.py", []), ("keys.py", []), ("shot.py", [tmp_path / "x.png", "0-1"])):
         result = run_tool(name, tmp_path, *extra)

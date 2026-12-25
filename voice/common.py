@@ -42,9 +42,13 @@ def write_csv(path, header, rows):
 
 
 def rewrite(video, text):
-    """套用影片資料夾的 改寫.csv（沒有就原樣）。"""
+    """套用影片資料夾的 改寫.csv（沒有就原樣）。整列空白略過。"""
     table = Path(video) / "改寫.csv"
     if table.exists():
-        for row in read_csv(table):
+        for n, row in enumerate(read_csv(table), 2):     # 第 1 列是欄位名稱
+            if not any(row.values()):
+                continue
+            if not row.get("原字") or row.get("寫成") is None:
+                raise SystemExit(f"{table} 第 {n} 列要有「原字」和「寫成」")
             text = text.replace(row["原字"], row["寫成"])
     return text

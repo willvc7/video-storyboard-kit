@@ -1,6 +1,6 @@
 """逐幕檢查並拼成總覽圖：uv run python engine/check.py <影片資料夾> [輸出資料夾，預設 <影片資料夾>/_check]
 
-每一幕取最後一段字幕（東西都出現了）截圖，四幕拼一張，並檢查文字有沒有超出畫面或互相重疊。
+每一段字幕都檢查文字有沒有超出畫面或互相重疊；每一幕取最後一段（東西都出現了）截圖，四幕拼一張。
 它只看文字，看不到圖形互相壓住（例如標誌蓋到專案名），所以拼好的圖一定要自己打開看。
 先要用 build.py 組出 storyboard.html。
 """
@@ -27,7 +27,7 @@ PROBE = """(() => {
         bad.push('重疊 ' + a + ' / ' + b);
     });
   });
-  return bad.slice(0, 6).join(' | ');
+  return bad;
 })()"""
 
 
@@ -39,19 +39,24 @@ def main():
     html = storyboard(args.video)
     out = args.out or html.parent / "_check"
     out.mkdir(parents=True, exist_ok=True)
-    browser, shots, problems = Browser(), [], 0
+    browser, shots, bad_pages = Browser(), [], set()
     try:
         browser.open(html.as_uri())
         total = browser.evaluate("window.TOTAL")
-        ends = browser.evaluate("BEATS.map((b, i) => !BEATS[i + 1] || BEATS[i + 1].scene !== b.scene ? "
-                                "(STARTS[i + 1] || window.TOTAL) - .2 : null).filter(x => x !== null)")
-        for page, t in enumerate(ends):  # 序號就是頁碼，封面是 0
-            data = browser.shot(t)
-            problem = browser.evaluate(PROBE)
-            if problem:
-                problems += 1
-                print("第", page, "頁", problem)
-            shots.append(Image.open(io.BytesIO(data)).convert("RGB"))
+        beats = browser.evaluate("BEATS.map((b, i) => [b.scene, (STARTS[i + 1] || window.TOTAL) - .01])")
+        part, seen = 0, set()
+        for i, (page, end) in enumerate(beats):  # 頁碼從 0 起算，封面是 0
+            if i == 0 or beats[i - 1][0] != page:
+                part, seen = 0, set()
+            part += 1
+            browser.evaluate(f"(seek({end:.4f}), 0)")
+            new = [p for p in browser.evaluate(PROBE) if p not in seen]   # 同一頁的同一個問題只報一次
+            if new:
+                seen.update(new)
+                bad_pages.add(page)
+                print(f"{page}-{part}", " | ".join(new[:6]))
+            if i + 1 == len(beats) or beats[i + 1][0] != page:
+                shots.append(Image.open(io.BytesIO(browser.shot(end))).convert("RGB"))
     finally:
         browser.close()
     for sheet_no in range((len(shots) + 3) // 4):
@@ -59,8 +64,8 @@ def main():
         for i, shot in enumerate(shots[sheet_no * 4:sheet_no * 4 + 4]):
             sheet.paste(shot.resize((956, 538)), ((i % 2) * 964, (i // 2) * 542))
         sheet.save(out / f"overview_{sheet_no}.png")
-    print(f"{len(shots)} 幕（含封面），約 {total:.0f} 秒，{problems} 頁有文字問題，總覽圖在 {out}")
-    return 1 if problems else 0
+    print(f"{len(shots)} 幕（含封面），約 {total:.0f} 秒，{len(bad_pages)} 頁有文字問題，總覽圖在 {out}")
+    return 1 if bad_pages else 0
 
 
 if __name__ == "__main__":

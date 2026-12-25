@@ -37,8 +37,8 @@ def card(x, y, w, h, color=LINE, sw=2):
 
 
 def G(body, at=None, on=None):
-    """at＝這句字幕出現時淡入並留著；on＝只在這幾句（空格分隔）亮著，其他時候淡出。"""
-    attrs = (f' data-at="{at}"' if at else "") + (f' data-on="{on}"' if on else "")
+    """at＝這句字幕（只能一個代號）出現時淡入並留著；on＝只在這幾句（空格分隔）亮著，其他時候淡出。"""
+    attrs = (f' data-at="{at}"' if at else "") + (f' data-on="{" ".join(on.split())}"' if on else "")
     return f"<g{attrs}>{body}</g>"
 
 
@@ -49,6 +49,8 @@ def mark(x, y, w, h, on, rx=18):
 
 def arrow(x1, y1, x2, y2, color=SUB, width=3, dash=False):
     """color 只能是 SUB、BAD、CODE、AI（build.py 只替這四色定義了箭頭）。"""
+    if color not in (SUB, BAD, CODE, AI):
+        raise SystemExit(f"arrow() 的顏色只能是 SUB、BAD、CODE、AI，收到 {color}")
     d = ' stroke-dasharray="10 8"' if dash else ""
     return (f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{color}" stroke-width="{width}"{d} '
             f'marker-end="url(#head-{color[1:]})"/>')

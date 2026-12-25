@@ -24,8 +24,8 @@ from browser import Browser, page as storyboard  # noqa: E402
 FPS, FADE = 30, 0.35
 
 
-def run(cmd):
-    return subprocess.run(cmd, check=True, capture_output=True)
+def run(cmd, cwd=None):
+    return subprocess.run(cmd, check=True, capture_output=True, cwd=cwd)
 
 
 def read_beats(html):
@@ -99,13 +99,13 @@ def render_frames(html, starts, total, tmp):
 
 
 def mix_audio(voice, audio, total, out):
-    """每句配音延遲到它的開始時間，混成一條。"""
+    """每句配音延遲到它的開始時間，混成一條。在配音資料夾裡執行，只寫檔名：Windows 命令列有長度上限。"""
     cmd, filt = ["ffmpeg", "-v", "error", "-y"], []
     for n, (code, t) in enumerate(audio):
-        cmd += ["-i", str(voice / f"{code}.wav")]
+        cmd += ["-i", f"{code}.wav"]
         filt.append(f"[{n}:a]aresample=48000,aformat=channel_layouts=mono,adelay={round(t * 1000)}[a{n}]")
     mix = "".join(f"[a{n}]" for n in range(len(audio))) + f"amix=inputs={len(audio)}:normalize=0:duration=longest,apad=whole_dur={total:.3f}[m]"
-    run(cmd + ["-filter_complex", ";".join(filt) + ";" + mix, "-map", "[m]", "-t", f"{total:.3f}", "-c:a", "pcm_s16le", str(out)])
+    run(cmd + ["-filter_complex", ";".join(filt) + ";" + mix, "-map", "[m]", "-t", f"{total:.3f}", "-c:a", "pcm_s16le", str(out)], cwd=voice)
 
 
 def loudness_filter(wav):
@@ -133,6 +133,8 @@ def main():
     ap.add_argument("--seconds", type=float, help="只輸出前幾秒（試輸出用）")
     ap.add_argument("--srt", action="store_true")
     args = ap.parse_args()
+    if args.seconds is not None and args.seconds < 1:
+        ap.error("--seconds 至少 1 秒")
     folder = args.video.resolve()
     voice, out, name = args.voice or folder / "voice", args.out or folder / "輸出", args.name or default_name(folder)
 

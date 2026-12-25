@@ -14,6 +14,11 @@ from PIL import Image  # noqa: E402
 from browser import Browser, page as storyboard  # noqa: E402
 
 
+def settled(browser, i):
+    """第 i 段淡入結束後的秒數；很短的段落不超過它自己的結尾。"""
+    return browser.evaluate(f"Math.min(STARTS[{i}] + .6, (STARTS[{i} + 1] || window.TOTAL) - .01)")
+
+
 def main():
     ap = argparse.ArgumentParser(description="指定「頁-段」截圖拼成一張")
     ap.add_argument("video", type=Path)
@@ -30,8 +35,7 @@ def main():
             count = browser.evaluate(f"BEATS.filter(b => b.scene === {page}).length")
             if first < 0 or not 1 <= part <= count:
                 raise SystemExit(f"沒有「{spec}」這一段（第 {page} 頁共 {count} 段）")
-            t = browser.evaluate(f"STARTS[{first + part - 1}]") + .6  # 等淡入結束
-            shots.append(Image.open(io.BytesIO(browser.shot(t))).convert("RGB"))
+            shots.append(Image.open(io.BytesIO(browser.shot(settled(browser, first + part - 1)))).convert("RGB"))
     finally:
         browser.close()
     sheet = Image.new("RGB", (1920, 542 * ((len(shots) + 1) // 2)), "#333")
