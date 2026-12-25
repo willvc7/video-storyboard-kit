@@ -18,6 +18,7 @@ import json
 import os
 import re
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 
 ENGINE = Path(__file__).resolve().parent
@@ -31,17 +32,32 @@ BRAND_NAMES = ("INK", "SUB", "LINE", "AI", "CODE", "HUMAN", "DATA", "BAD", "MARK
                "BACKGROUND", "MONO", "TAGLINE", "HOME", "logo")
 
 
+class SceneCodes(HTMLParser):
+    """照瀏覽器的方式讀出一幕裡所有 data-at、data-on 的值，單引號、沒有引號的寫法也讀得到。"""
+    def __init__(self, svg):
+        super().__init__()
+        self.at, self.on = [], []
+        self.feed(svg)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if name in ("data-at", "data-on"):
+                (self.at if name == "data-at" else self.on).append(value or "")
+
+
 def check_scene_codes(draws, svgs):
     """每一幕畫面用到的字幕代號（data-at、data-on）必須是這一幕自己的。
     寫錯或用到別幕的代號，淡入和高亮會在錯的時間出現，而且不會有任何錯誤訊息。"""
     problems = []
     for n, ((_, keys), svg) in enumerate(zip(draws, svgs)):
-        used = {c for attr in re.findall(r'data-(?:at|on)="([^"]*)"', svg) for c in attr.split()}
+        codes = SceneCodes(svg)
+        used = {c for attr in codes.at + codes.on for c in attr.split()}
         if used - set(keys):
             problems.append(f"第 {n} 幕用了不屬於它的代號 {sorted(used - set(keys))}（這一幕的代號是 {keys}）")
-        for at in re.findall(r'data-at="([^"]*)"', svg):
-            if len(at.split()) != 1:     # 網頁把整串當成一個代號，找不到就從頭顯示
-                problems.append(f"第 {n} 幕的 data-at=\"{at}\" 只能放一個代號；要在幾句之間亮著用 on")
+        for at in codes.at:
+            if at.split() != [at]:     # 網頁把整串當成一個代號，找不到就從頭顯示
+                problems.append(f"第 {n} 幕的 data-at=\"{at}\" 只能放一個代號，前後不要有空格；要在幾句之間亮著用 on")
     if problems:
         raise SystemExit("\n".join(problems))
 
@@ -80,7 +96,7 @@ PAGE = """<!doctype html>
 <div id="pager"></div>
 <script>
 const SCENES = __SCENES__, BEATS = __BEATS__, ORDER = __ORDER__, FADE = .35;
-const FINAL = location.search.includes("final");
+const FINAL = ["", "1"].includes(new URLSearchParams(location.search).get("final"));
 const $ = s => document.querySelector(s);
 const clamp = v => Math.max(0, Math.min(1, v));
 let shown = -1, current = -1, template = 0;
@@ -120,7 +136,7 @@ function draw(i, from, progress) {
     n.setAttribute("opacity", was >= at ? 1 : now >= at ? k : 0);
   });
   scene.querySelectorAll("[data-on]").forEach(n => {
-    const keys = n.dataset.on.split(" ");
+    const keys = n.dataset.on.split(/\\s+/);
     const a = sameScene && keys.includes(prev.key) ? 1 : 0, b = keys.includes(beat.key) ? 1 : 0;
     n.setAttribute("opacity", a + (b - a) * k);
   });

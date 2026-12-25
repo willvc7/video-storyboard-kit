@@ -12,9 +12,16 @@ __all__ = ["split_clauses", "read_script", "read_csv", "write_csv", "rewrite"]
 
 
 def read_script(video):
-    """字幕稿.md -> {代號: 句子}，順序照稿子。代號重複或用了大寫字母就停下來。"""
+    """字幕稿.md -> {代號: 句子}，順序照稿子。代號重複、用了大寫字母或寫法不對就停下來。"""
     text = (Path(video) / "字幕稿.md").read_text(encoding="utf-8-sig")
-    lines = re.findall(r"^([A-Za-z]?\d+)\. (.+)$", text, re.M)
+    lines, wrong = [], []
+    for n, line in enumerate(text.split("\n"), 1):
+        if found := re.match(r"([A-Za-z]?\d+)\. +(\S.*)", line):
+            lines.append(found.groups())
+        elif re.match(r"\s*[A-Za-z]{0,2}\d+\s*[.．、:：)）](?!\d)", line):     # 像代號但寫法不對；3.5、10:30 不算
+            wrong.append(f"第 {n} 行「{line.strip()[:20]}」")
+    if wrong:     # 不停下來的話，這句會直接消失
+        raise SystemExit(f"字幕稿的代號寫法不對：{'、'.join(wrong)}。要從行首寫成「1. 句子」或「a1. 句子」；如果是說明文字，行首加「- 」")
     codes = [c for c, _ in lines]
     upper = [c for c in codes if c != c.lower()]
     if upper:     # 音檔以代號命名，Windows 檔名不分大小寫，A1 和 a1 會互相覆蓋

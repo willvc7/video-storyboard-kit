@@ -46,10 +46,32 @@ def test_voice_timing_does_not_drift_over_many_lines(tmp_path):
     assert sum(b["dur"] for b in beats[:-1]) == pytest.approx(starts[-1], abs=1e-6)   # 網頁就是這樣累加的
 
 
-@pytest.mark.parametrize("svg", ['<g data-at="1 2"></g>', '<g data-at=""></g>'])
+@pytest.mark.parametrize("svg", ['<g data-at="1 2"></g>', '<g data-at=""></g>', "<g data-at='1 2'></g>", '<g data-at=" 1"></g>'])
 def test_data_at_takes_exactly_one_code(svg):
     with pytest.raises(SystemExit, match="data-at"):
         build.check_scene_codes([(None, ["1", "2"])], [svg])
+
+
+@pytest.mark.parametrize("svg", ["<g data-at='9'></g>", "<g data-at=9></g>", "<g data-on='1 9'/>", '<g data-on = "9"></g>'])
+def test_scene_codes_are_found_however_the_attribute_is_written(svg):
+    with pytest.raises(SystemExit, match="不屬於它的代號"):
+        build.check_scene_codes([(None, ["1", "2"])], [svg])
+
+
+def test_scene_codes_accept_correct_svg_and_ignore_comments():
+    build.check_scene_codes([(None, ["1", "2"])], ["<!-- <g data-at=\"9\"></g> --><g data-at='1'></g><g data-on=\"1\n2\"/>"])
+
+
+@pytest.mark.parametrize("line", ["2.第二句", "2．第二句", "2、第二句", " 2. 第二句", "ab2. 第二句", "2.", "2.  "])
+def test_script_names_the_line_with_a_malformed_code(tmp_path, line):
+    (tmp_path / "字幕稿.md").write_text(f"1. 第一句\n{line}\n3. 第三句\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="第 2 行"):
+        common.read_script(tmp_path)
+
+
+def test_script_still_allows_headings_and_notes(tmp_path):
+    (tmp_path / "字幕稿.md").write_text("# 1. 標題\n1. 第一句\n3.5 秒內出現\n10:30 開會\n2 筆告警\n- 2.備註\n", encoding="utf-8")
+    assert common.read_script(tmp_path) == {"1": "第一句"}
 
 
 def test_arrow_rejects_colors_without_a_head(tmp_path):
@@ -90,6 +112,14 @@ def test_final_stops_when_a_column_is_missing(tmp_path):
         assemble.final(batch, tmp_path, None, table)
 
 
+def test_final_stops_when_a_line_is_picked_twice(tmp_path):
+    batch = assemble.Batch(make_batch(tmp_path / "batch"))
+    table = tmp_path / "表.csv"
+    common.write_csv(table, assemble.PICK_HEADER, [["1", "", "", "1", "", ""], ["2", "", "", "", "", ""], ["1", "", "", "2", "", ""]])
+    with pytest.raises(SystemExit, match="重複.*1"):
+        assemble.final(batch, tmp_path, None, table)
+
+
 def test_line_is_not_reused_when_its_final_wav_is_gone(tmp_path, monkeypatch):
     batch = assemble.Batch(make_batch(tmp_path / "batch"))
     monkeypatch.setattr(batch, "source_mark", lambda code: "same")
@@ -121,10 +151,20 @@ def test_mix_command_fits_windows_limit_for_long_videos(tmp_path, monkeypatch):
     assert len(subprocess.list2cmdline(commands[0])) < 32767
 
 
-@pytest.mark.parametrize("seconds", ["0", "-3", "0.01"])
+@pytest.mark.parametrize("seconds", ["0", "-3", "0.01", "nan", "inf"])
 def test_export_rejects_useless_seconds(tmp_path, seconds):
     result = run("engine/export.py", tmp_path, "--seconds", seconds)
     assert result.returncode != 0 and "--seconds 至少" in result.stderr
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="需要 ffmpeg")
+def test_preview_that_ends_before_the_voice_is_silent(tmp_path):
+    mixed, out = tmp_path / "mixed.wav", tmp_path / "out.wav"
+    export.mix_audio(tmp_path, [], 1.5, mixed)
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(mixed), "-af", export.loudness_filter(mixed), str(out)], check=True)
+    with wave.open(str(mixed), "rb") as f:
+        assert f.getnframes() / f.getframerate() == pytest.approx(1.5, abs=.01)
+    assert out.exists()
 
 
 def test_notebook_matches_its_sources(tmp_path):

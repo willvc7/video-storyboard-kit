@@ -91,3 +91,31 @@ def test_final_mode_hides_page_numbers(video):
     finally:
         b.close()
     assert results == ["", "none"]
+
+
+def test_only_the_final_parameter_means_final(video):
+    b = browser.Browser()
+    try:
+        seen = {}
+        for query in ("", "?final", "?final=1", "?a=1&final", "?final=0", "?notfinal"):
+            b.open(video.joinpath("storyboard.html").as_uri() + query)
+            seen[query] = b.evaluate("FINAL")
+    finally:
+        b.close()
+    assert [q for q, final in seen.items() if final] == ["?final", "?final=1", "?a=1&final"]
+
+
+def test_highlight_codes_may_be_split_by_newlines(video):
+    b = browser.Browser()
+    try:
+        b.open(video.joinpath("storyboard.html").as_uri())
+        lit = b.evaluate("""(() => {
+          const i = BEATS.findIndex(b => b.key === '2');
+          SCENES[BEATS[i].scene] = "<g id='probe' data-on='1\\n2'></g>";
+          current = -1;
+          seek(STARTS[i] + 1);
+          return document.getElementById('probe').getAttribute('opacity');
+        })()""")
+    finally:
+        b.close()
+    assert lit == "1"

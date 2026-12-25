@@ -145,6 +145,10 @@ def final(batch, video, profile_path, picks_path=None):
     lost = [h for h in (PICK_HEADER[0], PICK_HEADER[3], PICK_HEADER[4]) if rows and h not in rows[0]]
     if lost:     # 少了欄位時不能當成「空白＝版 1」
         raise SystemExit(f"{table} 缺少欄位：{'、'.join(lost)}。第一列的欄位名稱要維持原樣")
+    listed = [r["代號"] for r in rows if r["代號"]]
+    repeated = sorted({c for c in listed if listed.count(c) > 1})
+    if repeated:     # 後面那列會蓋掉前面那列，分不出要用哪一版
+        raise SystemExit(f"挑版表的代號重複：{'、'.join(repeated)}。每句只留一列，還沒有更動任何定稿")
     picks = {r["代號"]: r for r in rows if r["代號"]}
     unknown = set(picks) - set(batch.items)
     if unknown:

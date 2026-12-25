@@ -10,6 +10,7 @@
 import argparse
 import base64
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -99,7 +100,11 @@ def render_frames(html, starts, total, tmp):
 
 
 def mix_audio(voice, audio, total, out):
-    """每句配音延遲到它的開始時間，混成一條。在配音資料夾裡執行，只寫檔名：Windows 命令列有長度上限。"""
+    """每句配音延遲到它的開始時間，混成一條。在配音資料夾裡執行，只寫檔名：Windows 命令列有長度上限。
+    試輸出太短、還沒輪到任何一句時，做成等長的靜音。"""
+    if not audio:
+        run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", f"{total:.3f}", "-c:a", "pcm_s16le", str(out)])
+        return
     cmd, filt = ["ffmpeg", "-v", "error", "-y"], []
     for n, (code, t) in enumerate(audio):
         cmd += ["-i", f"{code}.wav"]
@@ -109,11 +114,13 @@ def mix_audio(voice, audio, total, out):
 
 
 def loudness_filter(wav):
-    """量過再套，結果比單趟 loudnorm 穩定。"""
+    """量過再套，結果比單趟 loudnorm 穩定。沒有聲音時量不到音量，原樣輸出。"""
     target = "I=-16:TP=-1.5:LRA=11"
     first = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(wav), "-af", f"loudnorm={target}:print_format=json", "-f", "null", "-"],
                            capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stderr
     m = json.loads(re.findall(r"\{[^{}]*\}", first)[-1])
+    if not math.isfinite(float(m["input_i"])):
+        return "anull"
     return (f"loudnorm={target}:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}"
             f":measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true")
 
@@ -133,14 +140,14 @@ def main():
     ap.add_argument("--seconds", type=float, help="只輸出前幾秒（試輸出用）")
     ap.add_argument("--srt", action="store_true")
     args = ap.parse_args()
-    if args.seconds is not None and args.seconds < 1:
+    if args.seconds is not None and not (math.isfinite(args.seconds) and args.seconds >= 1):
         ap.error("--seconds 至少 1 秒")
     folder = args.video.resolve()
     voice, out, name = args.voice or folder / "voice", args.out or folder / "輸出", args.name or default_name(folder)
 
     beats, starts, durs, audio, total = planned(folder)
     limit = min(args.seconds or total, total)
-    suffix = f"_試{int(limit)}秒" if args.seconds else ""
+    suffix = f"_試{limit:g}秒" if args.seconds else ""
     out.mkdir(parents=True, exist_ok=True)
     video = out / f"{name}{suffix}.mp4"
     if video.exists():
