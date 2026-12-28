@@ -3,7 +3,8 @@
   uv run python voice/assemble.py listen <片段 zip 或解開的資料夾> --video <影片資料夾>
   uv run python voice/assemble.py final  <同上> --video <影片資料夾>
 
-listen：每句接出 版1～版4 依序播放的試聽檔（<影片>/試聽/<批次名>/），需要人決定的句子寫進 挑版表.csv。
+listen：每句接出 版1～版4 依序播放的試聽檔（<影片>/試聽/<批次名>/），需要人決定的句子寫進 挑版表.csv，
+        並產生可以點播、選版的 挑版頁.html（pick_page.py）。
         片段和上次定稿時完全相同的句子沿用上次的版本，不列進表裡。
 final ：依 挑版表.csv 接出定稿 <影片>/voice/<代號>.wav。被換掉的舊檔搬到 voice/_舊，不刪除。
         選版填 0（四版都不行）或有填改字幕的句子不定稿，會列出來。
@@ -22,6 +23,7 @@ import numpy as np
 
 sys.dont_write_bytecode = True
 import audio  # noqa: E402
+import pick_page  # noqa: E402
 from common import read_csv, split_clauses, write_csv  # noqa: E402
 
 PICK_HEADER = ["代號", "試聽檔", "字幕", "選版(空白=1)", "改字幕(不改就空白)", "備註"]
@@ -108,12 +110,12 @@ def listen(batch, video, profile_path):
     if (out / "挑版表.csv").exists():
         raise SystemExit(f"{out / '挑版表.csv'} 已存在（可能已經填過），不覆蓋")
     record, profile = load_record(voice), noise(batch, voice, profile_path)
-    rows, same = [], []
+    rows, same, times = [], [], {}
     for k, code in enumerate(batch.items, 1):
         if unchanged(batch, voice, record, code):
             same.append(code)
             continue
-        chain = []
+        chain, spans, at = [], {}, 0
         for v in batch.versions:
             clips, clauses = batch.clips(code, v)
             if clips is None:
@@ -122,17 +124,22 @@ def listen(batch, video, profile_path):
             for j, x in enumerate(clips, 1):
                 for found in audio.problems(x):
                     print(f"{code} 版{v} 第 {j} 段：{found}")
-            chain += [audio.denoise(audio.join(clips, clauses), profile), np.zeros(int(1.2 * audio.SR))]
+            whole = audio.denoise(audio.join(clips, clauses), profile)
+            spans[v] = [round(at / audio.SR, 3), round((at + len(whole)) / audio.SR, 3)]
+            chain += [whole, np.zeros(int(1.2 * audio.SR))]
+            at += len(whole) + len(chain[-1])
         if not chain:
             raise SystemExit(f"{code} 每一版都沒有聲音，請重新合成這一句")
         name = f"{k:02d}_{code}.wav"
         audio.save(out / name, np.concatenate(chain[:-1]))
         rows.append([code, name, batch.items[code], "", "", ""])
+        times[code] = spans
     if same:
         print("和上次定稿的聲音相同，沿用原版本：", "、".join(same))
     if rows:
+        (out / pick_page.TIMES).write_text(json.dumps(times), encoding="utf-8")
         write_csv(out / "挑版表.csv", PICK_HEADER, rows)
-        print(f"要聽的 {len(rows)} 句：{out / '挑版表.csv'}")
+        print(f"要聽的 {len(rows)} 句：{out / '挑版表.csv'}，或開 {pick_page.build(out)} 點播選版")
     else:
         print("沒有需要挑的句子")
 

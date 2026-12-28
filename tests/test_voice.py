@@ -10,6 +10,7 @@ KIT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(KIT / "engine"), str(KIT / "voice")]
 
 import browser  # noqa: E402
+import pick_page  # noqa: E402
 import timeline  # noqa: E402
 from common import read_csv, split_clauses, write_csv  # noqa: E402
 import vc_audio  # noqa: E402  common 把 voice/src 加進路徑後才找得到
@@ -61,6 +62,35 @@ def test_redo_lists_only_those_lines_and_changes_every_time(tmp_path):
     assert sentences(tmp_path) == {"1": "2", "2": "", "3": ""}
 
 
+def pick_folder(tmp_path):
+    folder = tmp_path / "試聽" / "批次"
+    folder.mkdir(parents=True)
+    (tmp_path / "字幕稿.md").write_text("a1. 用 <b>CoWoS</b> 封裝\na2. 第二句話\n", encoding="utf-8")
+    write_csv(tmp_path / "改寫.csv", ["原字", "寫成"], [["CoWoS", "Co Wos"]])
+    write_csv(folder / "挑版表.csv", ["代號", "試聽檔", "字幕", pick_page.PICK, pick_page.EDIT, pick_page.NOTE],
+              [["a1", "01_a1.wav", "用 <b>Co Wos</b> 封裝", "3", "", "聽 CoWoS"], ["a2", "02_a2.wav", "第二句話", "", "", ""]])
+    (folder / "版本時間.json").write_text('{"a1": {"1": [0, 1], "3": [2.2, 3.2]}, "a2": {"1": [0, 1]}}', encoding="utf-8")
+    return folder
+
+
+def test_pick_page_shows_subtitles_and_suggestions(tmp_path):
+    page = pick_page.build(pick_folder(tmp_path)).read_text(encoding="utf-8")
+    assert "Co Wos" not in page and "\\u003cb>CoWoS" in page     # 顯示字幕的寫法，標籤不會變成網頁內容
+    assert '"pick": 3' in page and '"pick": 1' in page and "聽 CoWoS" in page
+
+
+def test_pick_results_go_into_the_table_or_change_nothing(tmp_path):
+    folder = pick_folder(tmp_path)
+    before = (folder / "挑版表.csv").read_bytes()
+    for wrong in ("a1=3", "a1=2\na2=1", "a1=3\na1=1\na2=1", "a1=3\na2 1", "a1=3\na2=1\na3=1"):
+        with pytest.raises(SystemExit):
+            pick_page.apply(folder, wrong)
+        assert (folder / "挑版表.csv").read_bytes() == before
+    pick_page.apply(folder, "a1=0\r\na2=1 改：換一句，新的話\r\n")
+    rows = read_csv(folder / "挑版表.csv")
+    assert [(r[pick_page.PICK], r[pick_page.EDIT], r[pick_page.NOTE]) for r in rows] == [("0", "", "聽 CoWoS"), ("1", "換一句，新的話", "")]
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="需要 ffmpeg")
 def test_silent_clip_is_worse_than_a_cut_tail(tmp_path):
     levels = {}
@@ -96,6 +126,18 @@ def test_from_clips_to_video(tmp_path):
     py("voice/assemble.py", "listen", batch, "--video", video)
     table = video / "試聽" / "測試" / "挑版表.csv"
     picks = read_csv(table)
+    page = browser.Browser()
+    try:                                 # 真的點「版 2」：從那一版開始播，並記下選擇
+        page.open((table.parent / "挑版頁.html").as_uri(), ready="document.querySelectorAll('.row').length === 4")
+        page.call("Runtime.evaluate", expression="audio.muted = true; document.querySelectorAll('#row0 button')[1].click()", userGesture=True)
+        start, end = page.evaluate("DATA[0].spans[2]")
+        # 等到真的開始播（最多 15 秒），電腦忙的時候載入會比較慢
+        now = page.evaluate("""new Promise(ok => { const t0 = Date.now(), look = () =>
+            !audio.paused && audio.currentTime > DATA[0].spans[2][0] || Date.now() - t0 > 15000 ? ok(audio.currentTime) : setTimeout(look, 30); look() })""")
+        assert start < now < end
+        assert page.evaluate("$('out').value").splitlines() == ["1=2", "2=1", "z1=1", "z2=1"]
+    finally:
+        page.close()
     write_csv(table, list(picks[0]), [[p["代號"], p["試聽檔"], p["字幕"], "版2" if p["代號"] == "z1" else "", "", ""] for p in picks])
     wrong = subprocess.run([sys.executable, "-B", "-X", "utf8", str(KIT / "voice/assemble.py"), "final", str(batch), "--video", str(video)],
                            capture_output=True, text=True, encoding="utf-8")
