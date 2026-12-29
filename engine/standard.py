@@ -23,3 +23,15 @@ def ending(url_at="z2"):
     p.HEADS[-1]["outro"] = True
     return out + LOGO + p.T(960, 640, brand.TAGLINE, 72, brand.INK, 700, "middle") + p.G(
         p.T(960, 780, project.URL, 40, brand.MAIN, 700, "middle", mono=True), at=url_at)
+
+
+def thumbnail(lines, picture=""):
+    """影片平台的縮圖：主色底，左邊一到三行大字（最後一行標黃），左下標誌和專案名，右邊放一張圖。
+    lines 每行最多 6 個全形字；picture 是 SVG，畫在 x 1080～1820、y 150～900 之間。"""
+    size, gap = 150, 195
+    top = 500 - gap * (len(lines) - 1) / 2
+    out = p.R(0, 0, 1920, 1080, fill=brand.MAIN, rx=0)
+    for n, line in enumerate(lines):
+        out += p.T(100, top + n * gap, line, size, brand.MARK if n == len(lines) - 1 else "#fff", 700)
+    out += f'<g transform="translate(88 878) scale(.7)">{brand.logo(fg="#fff", bg=brand.MAIN)}</g>'
+    return out + p.T(250, 972, project.NAME, 60, "#fff", 700, mono=True) + picture

@@ -88,6 +88,9 @@ def main():
     elif stale:
         failed.append(f"字幕改了但配音沒重做：{stale}")
 
+    if not (folder / "輸出" / "縮圖.jpg").exists():
+        print("提醒：還沒有縮圖，上傳前跑 engine/thumbnail.py")
+
     print("通過" if not failed else "沒通過：" + "；".join(failed))
     return 1 if failed else 0
 

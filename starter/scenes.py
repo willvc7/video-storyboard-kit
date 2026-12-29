@@ -6,6 +6,7 @@ example 只是為了讓 starter 能跑、示範 data-at（出現）和 mark（�
 """
 import brand
 import parts as p
+import standard
 from standard import cover, ending
 
 
@@ -24,6 +25,12 @@ SCENES = [
     (example, ["1", "2"]),
     (ending, ["z1", "z2"]),
 ]
+
+
+def thumbnail():
+    """影片平台的縮圖（engine/thumbnail.py 輸出）。大字寫觀眾會好奇的問題，不寫專案名；右邊只放一張看得懂的圖。"""
+    return standard.thumbnail(["一行大字", "最多六個字"], p.R(1100, 250, 700, 500, rx=28) + p.robot(1450, 520, brand.AI, 2.2))
+
 
 # 選用：這些代號的旁白照念、時間照算，但不顯示字幕（例如整頁只有一兩句大字，字幕只是重複）。
 # NOCAP = {"1"}

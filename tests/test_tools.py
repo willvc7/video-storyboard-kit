@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 KIT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(KIT / "engine"))
@@ -52,9 +53,9 @@ def test_check_finds_overlap_that_only_shows_early(tmp_path):
     shutil.copytree(KIT / "starter", video)
     scenes = video / "scenes.py"
     text = scenes.read_text(encoding="utf-8")
-    early = 'p.G(p.T(900, 700, "早段文字甲") + p.T(900, 700, "早段文字乙"), on="1") + p.robot'
-    assert text.count("p.robot") == 1
-    scenes.write_text(text.replace("p.robot", early), encoding="utf-8")
+    early = 'p.G(p.T(900, 700, "早段文字甲") + p.T(900, 700, "早段文字乙"), on="1") + p.robot(500'
+    assert text.count("p.robot(500") == 1
+    scenes.write_text(text.replace("p.robot(500", early), encoding="utf-8")
     subprocess.run([sys.executable, "-B", "-X", "utf8", str(KIT / "engine" / "build.py"), str(video), "--identity", str(KIT / "identity_example")],
                    check=True, capture_output=True)
     result = run_tool("check.py", video)
@@ -119,3 +120,20 @@ def test_highlight_codes_may_be_split_by_newlines(video):
     finally:
         b.close()
     assert lit == "1"
+
+
+def test_thumbnail_is_written_or_says_what_is_wrong(video, tmp_path):
+    result = run_tool("thumbnail.py", video, "--identity", KIT / "identity_example")
+    assert result.returncode == 0, result.stdout + result.stderr
+    out = video / "輸出" / "縮圖.jpg"
+    with Image.open(out) as image:
+        assert (image.size, image.format) == ((1280, 720), "JPEG")
+
+    copy = tmp_path / "bad"
+    shutil.copytree(KIT / "starter", copy, ignore=shutil.ignore_patterns("storyboard.html", "__pycache__", "_check", "輸出"))
+    with (copy / "scenes.py").open("a", encoding="utf-8") as f:
+        f.write('\n\ndef thumbnail():\n    return p.T(100, 300, "小字", 30) + p.T(1700, 1000, "右下", 80) + p.T(1800, 300, "太長的字", 80)\n')
+    result = run_tool("thumbnail.py", copy, "--identity", KIT / "identity_example")
+    assert result.returncode != 0
+    assert all(word in result.stderr for word in ("「小字」字太小", "「右下」會被", "「太長的字」超出畫面"))
+    assert not (copy / "輸出" / "縮圖.jpg").exists()

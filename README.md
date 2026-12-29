@@ -12,7 +12,7 @@ A toolkit and Agent Skill that turns a script and SVG scenes into narrated expla
 
 | 資料夾 | 內容 |
 | --- | --- |
-| `engine/` | 組出畫面稿（`build.py`）、外框（`frame.py`）、封面與片尾（`standard.py`）、畫圖積木（`parts.py`）、瀏覽器與檢查工具、配色核對（`colors.py`）、排時間（`audio_timing.py`、`timeline.py`）、輸出（`export.py`）、交付檢查（`verify.py`） |
+| `engine/` | 組出畫面稿（`build.py`）、外框（`frame.py`）、封面與片尾（`standard.py`）、畫圖積木（`parts.py`）、瀏覽器與檢查工具、配色核對（`colors.py`）、排時間（`audio_timing.py`、`timeline.py`）、輸出（`export.py`）、縮圖（`thumbnail.py`）、交付檢查（`verify.py`） |
 | `voice/` | 合成筆記本（Colab／Kaggle）、接合與挑版（`assemble.py`）、點播選版的網頁（`pick_page.py`）、句子清單（`make_inputs.py`） |
 | `starter/` | 新影片的起手資料夾：`project.py`、`字幕稿.md`、`scenes.py`（含一個要刪掉的示範頁）、`念法.csv`（念法表範例）、`.gitignore`（擋下聲音和影片） |
 | `identity_example/` | 中性範例品牌，複製後改成自己的 |

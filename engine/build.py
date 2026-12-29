@@ -207,6 +207,13 @@ def apply_voice_timing(video, beats, text):
     print(f"依配音排時間：全片 {total / 60:.1f} 分鐘，最短一段 {min(durs):.2f} 秒")
 
 
+def arrow_markers(brand):
+    """parts.arrow 用的箭頭，四個顏色各一個。"""
+    return "".join(
+        f'<marker id="head-{c[1:]}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">'
+        f'<path d="M0 0 L10 5 L0 10 Z" fill="{c}"/></marker>' for c in (brand.SUB, brand.BAD, brand.CODE, brand.AI))
+
+
 def build(video, identity):
     if not (identity / "brand.py").exists():
         raise SystemExit(f"找不到品牌檔 {identity / 'brand.py'}")
@@ -246,10 +253,7 @@ def build(video, identity):
                 beats += [dict(scene=n, key=key, cap=part, hide=hide) for part in segments(text[key])]
     check_scene_codes(entries, built)
     apply_voice_timing(video, beats, text)
-    markers = "".join(
-        f'<marker id="head-{c[1:]}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">'
-        f'<path d="M0 0 L10 5 L0 10 Z" fill="{c}"/></marker>' for c in (brand.SUB, brand.BAD, brand.CODE, brand.AI))
-    page = PAGE.replace("__MARKERS__", markers).replace("__PAPER__", brand.BACKGROUND).replace("__INK__", brand.INK)
+    page = PAGE.replace("__MARKERS__", arrow_markers(brand)).replace("__PAPER__", brand.BACKGROUND).replace("__INK__", brand.INK)
     page = page.replace("__CHROME__", "".join(f'<g class="tpl">{t["svg"]}</g>' for t in templates))
     page = page.replace("__TITLE__", html.escape(f"{project.NAME} 畫面稿"))
     for name, value in (("SCENES", built), ("BEATS", beats), ("ORDER", order), ("PROJECT", project.NAME), ("HOME", brand.HOME),
